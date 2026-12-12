@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import Link from 'next/link';
 import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
-import { ArrowLeft, ClipboardPaste, Copy, Check, Info, Menu, Search, Wifi, Users, Send, X } from 'lucide-react';
+import { ArrowLeft, ClipboardPaste, Copy, Check, Info, Menu, Search, Wifi, Users, Send, X, BookOpen, Code2, ExternalLink } from 'lucide-react';
 
 interface ClipItem {
   id: string;
@@ -323,10 +324,15 @@ export default function NetClipPage() {
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Wifi className="text-[#ff5f1f]" /> NetClip</h1>
           <button type="button" onClick={() => setInfoOpen((open) => !open)} aria-label="Device and room information" aria-expanded={infoOpen} className="rounded-lg p-2 text-white/70 transition hover:bg-white/10 hover:text-white"><Info className="h-5 w-5" /></button>
           {infoOpen && (
-            <section className="absolute right-3 top-16 z-20 w-[min(20rem,calc(100vw-2rem))] space-y-4 rounded-xl border border-white/10 bg-[#260a2b] p-4 shadow-2xl" aria-label="Device and room information">
+            <section className="absolute left-3 right-3 top-16 z-50 space-y-4 rounded-xl border border-white/10 bg-[#260a2b] p-4 shadow-2xl md:left-3 md:right-auto md:w-72" aria-label="Device and room information">
               <div><p className="text-xs text-white/50">Your device</p><p className="font-medium text-[#ff5f1f]">{deviceName || 'Connecting…'}</p></div>
               <div><p className="text-xs text-white/50">Room</p><code className="break-all text-sm">{roomKey}</code></div>
               <div><label htmlFor="custom-room" className="mb-2 block text-xs font-medium text-white/60">Optional custom room code</label><input id="custom-room" type="text" value={customRoom} onChange={(event) => setCustomRoom(event.target.value)} placeholder="Hotspot or VPN room" className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white focus:border-[#ff5f1f] focus:outline-none" /></div>
+              <div className="space-y-1 border-t border-white/10 pt-3">
+                <Link href="/info" onClick={() => setInfoOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-white/80 hover:bg-white/10 hover:text-white"><BookOpen className="h-4 w-4 text-[#ff5f1f]" /> About NetClip</Link>
+                <a href="https://github.com/Ingeri/net-clip" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-white/80 hover:bg-white/10 hover:text-white"><Code2 className="h-4 w-4 text-[#ff5f1f]" /> GitHub repository <ExternalLink className="ml-auto h-3.5 w-3.5 text-white/40" /></a>
+                <p className="px-2 pt-1"><span className="inline-flex rounded-full border border-[#ff5f1f]/30 bg-[#ff5f1f]/10 px-2 py-1 text-[11px] font-medium text-[#ffb18f]">GNU GPLv3</span></p>
+              </div>
             </section>
           )}
         </header>
