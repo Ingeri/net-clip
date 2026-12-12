@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type Peer from 'peerjs';
 import type { DataConnection } from 'peerjs';
-import { ClipboardPaste, Copy, Check, Wifi, Users, Send } from 'lucide-react';
+import { ArrowLeft, ClipboardPaste, Copy, Check, Info, Menu, Search, Wifi, Users, Send, X } from 'lucide-react';
 
 interface ClipItem {
   id: string;
@@ -38,6 +38,10 @@ export default function NetClipPage() {
   const [connectedCount, setConnectedCount] = useState(0);
   const [activePeers, setActivePeers] = useState<ActivePeer[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<'all' | string>('all');
+  const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [peerSearch, setPeerSearch] = useState('');
   const [clips, setClips] = useState<ClipItem[]>([]);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [manualText, setManualText] = useState('');
@@ -297,7 +301,10 @@ export default function NetClipPage() {
     selectedTargetRef.current = target;
     setSelectedTarget(target);
     setUnreadCounts((prev) => ({ ...prev, [target]: 0 }));
+    setMobileConversationOpen(true);
   };
+
+  const filteredPeers = activePeers.filter((peer) => peer.name.toLowerCase().includes(peerSearch.trim().toLowerCase()));
 
   const currentPeer = activePeers.find((peer) => peer.peerId === selectedTarget);
   const isConversationConnected = selectedTarget === 'all' ? connectedCount > 0 : Boolean(currentPeer);
@@ -311,27 +318,34 @@ export default function NetClipPage() {
 
   return (
     <main className="flex h-screen w-screen flex-col overflow-hidden bg-[#1a051d] text-white md:flex-row">
-      <aside className="flex h-[40vh] min-h-0 w-full shrink-0 flex-col border-b border-white/10 bg-white/[0.035] md:h-full md:w-80 md:border-b-0 md:border-r">
-        <header className="shrink-0 space-y-3 border-b border-white/10 p-4">
+      <aside className={`${mobileConversationOpen ? 'hidden md:flex' : 'flex'} ${sidebarCollapsed ? 'md:hidden' : ''} h-full w-full shrink-0 flex-col border-r border-white/10 bg-white/[0.035] md:w-80`}>
+        <header className="relative flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-4">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight"><Wifi className="text-[#ff5f1f]" /> NetClip</h1>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <span className="text-xs text-white/50">Your device</span>
-            <span className="text-sm font-semibold text-[#ff5f1f]">{deviceName || 'Connecting…'}</span>
-          </div>
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="shrink-0 text-white/50">Room</span>
-            <code className="truncate rounded bg-white/10 px-2 py-1">{roomKey}</code>
-          </div>
-          <label htmlFor="custom-room" className="block text-xs font-medium text-white/60">Optional custom room code</label>
-          <input id="custom-room" type="text" value={customRoom} onChange={(event) => setCustomRoom(event.target.value)} placeholder="Hotspot or VPN room" className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white focus:border-[#ff5f1f] focus:outline-none" />
+          <button type="button" onClick={() => setInfoOpen((open) => !open)} aria-label="Device and room information" aria-expanded={infoOpen} className="rounded-lg p-2 text-white/70 transition hover:bg-white/10 hover:text-white"><Info className="h-5 w-5" /></button>
+          {infoOpen && (
+            <section className="absolute right-3 top-16 z-20 w-[min(20rem,calc(100vw-2rem))] space-y-4 rounded-xl border border-white/10 bg-[#260a2b] p-4 shadow-2xl" aria-label="Device and room information">
+              <div><p className="text-xs text-white/50">Your device</p><p className="font-medium text-[#ff5f1f]">{deviceName || 'Connecting…'}</p></div>
+              <div><p className="text-xs text-white/50">Room</p><code className="break-all text-sm">{roomKey}</code></div>
+              <div><label htmlFor="custom-room" className="mb-2 block text-xs font-medium text-white/60">Optional custom room code</label><input id="custom-room" type="text" value={customRoom} onChange={(event) => setCustomRoom(event.target.value)} placeholder="Hotspot or VPN room" className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white focus:border-[#ff5f1f] focus:outline-none" /></div>
+            </section>
+          )}
         </header>
+
+        <div className="shrink-0 border-b border-white/10 p-3">
+          <label htmlFor="peer-search" className="sr-only">Search connected devices</label>
+          <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3">
+            <Search className="h-4 w-4 shrink-0 text-white/40" />
+            <input id="peer-search" type="search" value={peerSearch} onChange={(event) => setPeerSearch(event.target.value)} placeholder="Search devices" className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none placeholder:text-white/35" />
+            {peerSearch && <button type="button" onClick={() => setPeerSearch('')} aria-label="Clear search" className="rounded p-1 text-white/50 hover:text-white"><X className="h-4 w-4" /></button>}
+          </div>
+        </div>
 
         <nav aria-label="Conversations" className="flex-1 space-y-1 overflow-y-auto p-3">
           <button type="button" onClick={() => selectTarget('all')} aria-current={selectedTarget === 'all' ? 'page' : undefined} className={`flex w-full items-center justify-between rounded-xl border px-3 py-3 text-left transition ${selectedTarget === 'all' ? 'border-[#ff5f1f]/50 bg-[#ff5f1f]/10' : 'border-transparent bg-white/5 hover:bg-white/10'}`}>
             <span className="flex items-center gap-3"><Users className="h-4 w-4 text-[#ff5f1f]" /><span><span className="block font-medium">Everyone</span><span className="text-xs text-white/50">Network</span></span></span>
             <span className="flex items-center gap-2">{!!unreadCounts.all && <span className="rounded-full bg-[#ff5f1f] px-2 py-0.5 text-xs">{unreadCounts.all}</span>}<span className="rounded-full bg-white/10 px-2 py-0.5 text-xs">{connectedCount}</span></span>
           </button>
-          {activePeers.map((peer) => (
+          {filteredPeers.map((peer) => (
             <button type="button" key={peer.peerId} onClick={() => selectTarget(peer.peerId)} aria-current={selectedTarget === peer.peerId ? 'page' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selectedTarget === peer.peerId ? 'border-[#ff5f1f]/50 bg-[#ff5f1f]/10' : 'border-transparent bg-white/5 hover:bg-white/10'}`}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.55)]" aria-label="Connected" />
               <span className="min-w-0 flex-1 truncate font-medium">{peer.name}</span>
@@ -339,17 +353,21 @@ export default function NetClipPage() {
               <span className="text-[10px] uppercase tracking-wide text-emerald-300/80">Online</span>
             </button>
           ))}
-          {activePeers.length === 0 && <p className="px-3 py-3 text-xs text-white/40">No other devices connected yet.</p>}
+          {filteredPeers.length === 0 && <p className="px-3 py-3 text-xs text-white/40">{activePeers.length ? 'No devices match your search.' : 'No other devices connected yet.'}</p>}
         </nav>
       </aside>
 
-      <section className="flex h-[60vh] min-h-0 min-w-0 flex-1 flex-col md:h-full">
-        <header className="shrink-0 border-b border-white/10 px-5 py-4">
-          <h2 className="truncate text-lg font-semibold">{selectedTarget === 'all' ? 'Everyone on Network' : `Direct with ${currentPeer?.name ?? 'device'}`}</h2>
-          <p className="mt-1 flex items-center gap-2 text-xs text-white/50">
-            <span className={`h-2 w-2 rounded-full ${isConversationConnected ? 'bg-emerald-400' : 'bg-white/30'}`} />
-            {selectedTarget === 'all' ? `${connectedCount} connected` : isConversationConnected ? 'Connected · Private 1-to-1' : 'Disconnected'}
-          </p>
+      <section className={`${mobileConversationOpen ? 'flex' : 'hidden md:flex'} h-full min-h-0 min-w-0 flex-1 flex-col`}>
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-3 py-3 sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <button type="button" onClick={() => setMobileConversationOpen(false)} aria-label="Back to conversations" className="shrink-0 rounded-lg p-2 text-white/70 hover:bg-white/10 md:hidden"><ArrowLeft className="h-5 w-5" /></button>
+            <button type="button" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)} aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!sidebarCollapsed} className="hidden shrink-0 rounded-lg p-2 text-white/70 hover:bg-white/10 md:inline-flex"><Menu className="h-5 w-5" /></button>
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold sm:text-lg">{selectedTarget === 'all' ? 'Everyone on Network' : `Direct with ${currentPeer?.name ?? 'device'}`}</h2>
+              <p className="flex items-center gap-2 truncate text-xs text-white/50"><span className={`h-2 w-2 shrink-0 rounded-full ${isConversationConnected ? 'bg-emerald-400' : 'bg-white/30'}`} />{selectedTarget === 'all' ? `${connectedCount} connected` : isConversationConnected ? 'Connected · Private 1-to-1' : 'Disconnected'}</p>
+            </div>
+          </div>
+          <p className="max-w-[36%] shrink truncate text-right text-[10px] text-white/55 sm:max-w-[45%] sm:text-xs">Paste anywhere <kbd className="rounded bg-white/10 px-1 sm:px-1.5">Ctrl+V</kbd> / <kbd className="rounded bg-white/10 px-1 sm:px-1.5">⌘V</kbd></p>
         </header>
 
         <section className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5" aria-label="Conversation feed">
@@ -374,11 +392,8 @@ export default function NetClipPage() {
         </section>
 
         <section className="shrink-0 border-t border-white/10 bg-white/[0.035] p-3 sm:p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-white/60">Paste anywhere with <kbd className="rounded bg-white/10 px-1.5 py-0.5">Ctrl+V</kbd> / <kbd className="rounded bg-white/10 px-1.5 py-0.5">⌘V</kbd></span>
-            <button type="button" onClick={handleClipboardButton} className="flex items-center gap-2 rounded-xl bg-[#ff5f1f] px-3 py-2 text-sm font-medium transition hover:bg-[#ff5f1f]/90"><ClipboardPaste className="h-4 w-4" /> Paste from Clipboard</button>
-          </div>
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-2 rounded-2xl border border-white/10 bg-black/25 p-2">
+            <button type="button" onClick={handleClipboardButton} aria-label="Paste from clipboard" title="Paste from Clipboard" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff5f1f] text-white transition hover:bg-[#ff5f1f]/90"><ClipboardPaste className="h-5 w-5" /></button>
             <textarea
               rows={2}
               value={manualText}
@@ -391,9 +406,9 @@ export default function NetClipPage() {
                 }
               }}
               placeholder={selectedTarget === 'all' ? 'Type or paste a message for everyone…' : `Type or paste a private message to ${currentPeer?.name ?? 'this device'}…`}
-              className="max-h-32 min-h-12 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-3 text-sm focus:border-[#ff5f1f] focus:outline-none"
+              className="max-h-32 min-h-10 w-full resize-none bg-transparent p-2 text-sm focus:outline-none"
             />
-            <button type="button" onClick={() => { broadcastClip(manualText); setManualText(''); }} className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-white/10 px-4 transition hover:bg-white/20" title="Send" aria-label="Send"><Send className="h-4 w-4" /><span className="hidden sm:inline">Send</span></button>
+            <button type="button" onClick={() => { broadcastClip(manualText); setManualText(''); }} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 transition hover:bg-white/20" title="Send" aria-label="Send"><Send className="h-5 w-5" /></button>
           </div>
         </section>
       </section>
