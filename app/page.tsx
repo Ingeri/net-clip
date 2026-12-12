@@ -11,6 +11,13 @@ interface ClipItem {
   text: string;
   timestamp: string;
   isSelf: boolean;
+  scope: 'network' | 'direct';
+  recipientName?: string;
+}
+
+interface ActivePeer {
+  peerId: string;
+  name: string;
 }
 
 const ADJECTIVES = ['Swift', 'Neon', 'Cyber', 'Solar', 'Pixel', 'Silent'];
@@ -28,14 +35,26 @@ export default function NetClipPage() {
   const [roomKey, setRoomKey] = useState<string>('Detecting network...');
   const [customRoom, setCustomRoom] = useState('');
   const [connectedCount, setConnectedCount] = useState(0);
+  const [activePeers, setActivePeers] = useState<ActivePeer[]>([]);
+  const [selectedPeerId, setSelectedPeerId] = useState<string | null>(null);
   const [clips, setClips] = useState<ClipItem[]>([]);
   const [manualText, setManualText] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const peerRef = useRef<Peer | null>(null);
   const connectionsRef = useRef<Map<string, DataConnection>>(new Map());
+  const peerNamesRef = useRef<Map<string, string>>(new Map());
   const deviceNameRef = useRef(deviceName);
   const myPeerIdRef = useRef<string | null>(null);
+  const selectedPeerIdRef = useRef<string | null>(null);
+
+  const syncActivePeers = useCallback(() => {
+    const connected = Array.from(connectionsRef.current?.entries() ?? [])
+      .filter(([, conn]) => conn.open)
+      .map(([peerId]) => ({ peerId, name: peerNamesRef.current.get(peerId) || 'Unknown device' }));
+    setActivePeers(connected);
+    setConnectedCount(connected.length);
+  }, []);
 
   // Broadcast text to all connected peers on the same network
   const broadcastClip = useCallback(
@@ -43,19 +62,30 @@ export default function NetClipPage() {
       const trimmed = text.trim();
       if (!trimmed) return;
 
-      const payload = {
+      const directPeer = selectedPeerId
+        ? activePeers.find((peer) => peer.peerId === selectedPeerId)
+        : undefined;
+      const payload: Omit<ClipItem, 'isSelf'> & { recipientPeerId?: string } = {
         id: crypto.randomUUID(),
         sender: deviceNameRef.current,
         text: trimmed,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        scope: directPeer ? 'direct' : 'network',
+        ...(directPeer ? { recipientName: directPeer.name, recipientPeerId: directPeer.peerId } : {}),
       };
 
+      const { recipientPeerId, ...displayPayload } = payload;
+
       // Add to our own screen immediately
-      setClips((prev) => [{ ...payload, isSelf: true }, ...prev]);
+      setClips((prev) => [{ ...displayPayload, isSelf: true }, ...prev]);
 
       // Send over WebRTC data channels to all peers
-      connectionsRef.current?.forEach((conn) => {
-        if (conn.open) {
+      const connections = connectionsRef.current;
+      const targets = directPeer
+        ? [[directPeer.peerId, connections?.get(directPeer.peerId)] as const]
+        : Array.from(connections?.entries() ?? []);
+      targets.forEach(([peerId, conn]) => {
+        if (conn?.open && (payload.scope !== 'direct' || peerId === recipientPeerId)) {
           try {
             conn.send(payload);
           } catch (error) {
@@ -64,7 +94,7 @@ export default function NetClipPage() {
         }
       });
     },
-    []
+    [activePeers, selectedPeerId]
   );
 
   // Wire up incoming/outgoing WebRTC data channels
@@ -81,20 +111,21 @@ export default function NetClipPage() {
     }
     connections.set(conn.peer, conn);
     conn.on('open', () => {
-      if (connectionsRef.current?.get(conn.peer) === conn) {
-        setConnectedCount(connectionsRef.current.size);
-      }
+      syncActivePeers();
     });
 
     conn.on('data', (raw: unknown) => {
       if (!raw || typeof raw !== 'object') return;
-      const data = raw as Partial<Omit<ClipItem, 'isSelf'>>;
-      if (typeof data.id === 'string' && typeof data.text === 'string' && typeof data.sender === 'string' && typeof data.timestamp === 'string') {
+      const data = raw as Partial<Omit<ClipItem, 'isSelf'>> & { recipientPeerId?: unknown };
+      const addressedToThisPeer = data.scope !== 'direct' || data.recipientPeerId === myPeerIdRef.current;
+      if (addressedToThisPeer && typeof data.id === 'string' && typeof data.text === 'string' && typeof data.sender === 'string' && typeof data.timestamp === 'string' && (data.scope === 'network' || data.scope === 'direct')) {
         const incoming: Omit<ClipItem, 'isSelf'> = {
           id: data.id,
           text: data.text,
           sender: data.sender,
           timestamp: data.timestamp,
+          scope: data.scope,
+          ...(data.scope === 'direct' ? { recipientName: data.sender } : {}),
         };
         setClips((prev) => {
           if (prev.some((item) => item.id === incoming.id)) return prev;
@@ -107,13 +138,17 @@ export default function NetClipPage() {
       const current = connectionsRef.current;
       if (current?.get(conn.peer) === conn) {
         current.delete(conn.peer);
-        setConnectedCount(current.size);
+        if (selectedPeerIdRef.current === conn.peer) {
+          selectedPeerIdRef.current = null;
+          setSelectedPeerId(null);
+        }
+        syncActivePeers();
       }
     };
 
     conn.on('close', cleanup);
     conn.on('error', cleanup);
-  }, []);
+  }, [syncActivePeers]);
 
   // Initialize PeerJS (dynamic import to avoid SSR window error)
   useEffect(() => {
@@ -132,6 +167,7 @@ export default function NetClipPage() {
     let peerInstance: Peer | null = null;
     let cancelled = false;
     const connections = connectionsRef.current;
+    const peerNames = peerNamesRef.current;
 
     void import('peerjs').then(({ default: PeerClass }) => {
       if (cancelled) return;
@@ -161,6 +197,7 @@ export default function NetClipPage() {
       window.clearTimeout(nameTimer);
       connections.forEach((conn) => conn.close());
       connections.clear();
+      peerNames.clear();
       myPeerIdRef.current = null;
       peerRef.current = null;
       peerInstance?.destroy();
@@ -190,11 +227,15 @@ export default function NetClipPage() {
         // Connect to any new peers we aren't connected to yet
         if (Array.isArray(data.peers) && peerRef.current) {
           for (const remote of data.peers) {
+            if (typeof remote.peerId === 'string' && typeof remote.name === 'string') {
+              peerNamesRef.current.set(remote.peerId, remote.name);
+            }
             if (myPeerId < remote.peerId && !connectionsRef.current?.has(remote.peerId)) {
               const conn = peerRef.current.connect(remote.peerId, { reliable: true });
               setupConnection(conn);
             }
           }
+          syncActivePeers();
         }
       } catch (err) {
         console.error('Peer discovery error:', err);
@@ -204,7 +245,7 @@ export default function NetClipPage() {
     discoverPeers();
     const interval = setInterval(discoverPeers, 4000);
     return () => clearInterval(interval);
-  }, [myPeerId, deviceName, customRoom, setupConnection]);
+  }, [myPeerId, deviceName, customRoom, setupConnection, syncActivePeers]);
 
   // Global Ctrl+V / Cmd+V listener
   useEffect(() => {
@@ -266,6 +307,28 @@ export default function NetClipPage() {
             </span>
           </div>
         </header>
+
+        <section className="flex flex-wrap items-center gap-3" aria-label="Sharing mode">
+          <label htmlFor="sharing-target" className="text-sm text-white/70">Send to</label>
+          <select
+            id="sharing-target"
+            value={selectedPeerId ?? ''}
+            onChange={(event) => {
+              const peerId = event.target.value || null;
+              selectedPeerIdRef.current = peerId;
+              setSelectedPeerId(peerId);
+            }}
+            className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#ff5f1f]"
+          >
+            <option value="">Everyone</option>
+            {activePeers.map((peer) => (
+              <option key={peer.peerId} value={peer.peerId}>{peer.name}</option>
+            ))}
+          </select>
+          <span className="text-xs text-white/50">
+            {selectedPeerId ? 'Private 1-to-1 sharing' : 'Shared with everyone in this room'}
+          </span>
+        </section>
 
         {/* Paste Controls */}
         <section className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-4 space-y-3">
@@ -332,6 +395,13 @@ export default function NetClipPage() {
                     </span>
                     <span>•</span>
                     <span>{item.timestamp}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-medium ${item.scope === 'direct' ? 'bg-[#ff5f1f]/20 text-[#ff9a70]' : 'bg-white/10 text-white/70'}`}
+                    >
+                      {item.scope === 'direct'
+                        ? item.isSelf ? `Private to ${item.recipientName ?? 'device'}` : 'Private to You'
+                        : 'Network'}
+                    </span>
                   </div>
                   <pre className="text-sm whitespace-pre-wrap break-words font-sans text-white/90">{item.text}</pre>
                 </div>
